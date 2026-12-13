@@ -1,6 +1,7 @@
 import { uid, todayStr } from './ids';
 import { defaultColumns, reconcileColumns } from './columns';
 import { defaultSettings, reconcileSettings, getDefaultSignatory, getDefaultTermsTemplate } from './settings';
+import { reconcileTradeSettings, reconcileTradeDoc } from './trade';
 
 /* ============================================================
    DOCUMENT MODEL
@@ -151,6 +152,14 @@ export function reconcileQuotation(q, divKey, settings) {
  * current data — it's a no-op in that case. */
 export function migrateDivisionData(raw, divKey) {
   const base = raw && typeof raw === 'object' ? raw : {};
+  if (divKey === 'tr') {
+    const settings = reconcileTradeSettings(base.settings);
+    return {
+      systems: Array.isArray(base.systems) ? base.systems : [], // the product list
+      quotations: Array.isArray(base.quotations) ? base.quotations.map(q => reconcileTradeDoc(q, settings)) : [],
+      settings,
+    };
+  }
   const settings = reconcileSettings(base.settings, divKey);
   const systems = Array.isArray(base.systems) ? base.systems : [];
   const quotations = Array.isArray(base.quotations) ? base.quotations.map(q => reconcileQuotation(q, divKey, settings)) : [];

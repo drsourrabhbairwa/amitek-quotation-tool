@@ -16,6 +16,10 @@ import { Dashboard } from './components/Dashboard';
 import { ClientsView } from './components/ClientsView';
 import { buildClientDirectory } from './lib/clients';
 import { SettingsPanel } from './components/settings/SettingsPanel';
+import { TradeBuilder } from './components/trade/TradeBuilder';
+import { TradeProductsPanel } from './components/trade/TradeProductsPanel';
+import { TradeSettingsPanel } from './components/trade/TradeSettingsPanel';
+import { blankTradeDoc, convertTradeDoc } from './lib/trade';
 
 const PRINT_STYLES = `
 @media print {
@@ -49,7 +53,8 @@ const PRINT_STYLES = `
 export default function App() {
   const [division, setDivision] = useState(null);
   const [view, setView] = useState('new');
-  const [data, setData] = useState({ sf: null, wp: null });
+  const [data, setData] = useState({ sf: null, wp: null, tr: null });
+  const [trError, setTrError] = useState(null); // the new division needs its database update run once
   const [loading, setLoading] = useState(true);
   const [savingState, setSavingState] = useState('idle');
   const [draft, setDraft] = useState(null);
@@ -96,8 +101,14 @@ export default function App() {
           const r = await recheckAttendanceAccess();
           if (r && r.active === false) { await endAttendanceAccess(r.error); return; }
         }
-        const [sf, wp] = await Promise.all([loadDivisionData('sf'), loadDivisionData('wp')]);
-        setData({ sf, wp });
+        const [sf, wp, trRes] = await Promise.all([
+          loadDivisionData('sf'), loadDivisionData('wp'),
+          // Supply & Manufacturing is loaded on its own: until its database
+          // update is run, the other two divisions must still open normally.
+          loadDivisionData('tr').then(v => ({ v }), e => ({ e })),
+        ]);
+        setData({ sf, wp, tr: trRes.v || null });
+        setTrError(trRes.e ? (trRes.e.message || 'not set up') : null);
       } catch (e) {
         setLoadError(e.message || 'Could not load your data.');
       } finally {
@@ -129,8 +140,10 @@ export default function App() {
 
   const divData = division ? data[division] : null;
   const clientDirectory = useMemo(
-    () => buildClientDirectory({ sf: data.sf?.quotations || [], wp: data.wp?.quotations || [] }),
-    [data.sf?.quotations, data.wp?.quotations]);
+    () => buildClientDirectory({ sf: data.sf?.quotations || [], wp: data.wp?.quotations || [], tr: data.tr?.quotations || [] }),
+    [data.sf?.quotations, data.wp?.quotations, data.tr?.quotations]);
+
+  const blankFor = (key, settings) => (DIVISIONS[key].trade ? blankTradeDoc('quotation', settings) : blankQuotation(DIVISIONS[key], settings));
 
   const setDivDataAndPersist = (divKey) => (newDivData) => {
     setData(prev => ({ ...prev, [divKey]: newDivData }));
@@ -183,11 +196,12 @@ export default function App() {
   const saveQuotation = async (quotation) => {
     let saved = quotation;
     await withSavingState(async () => { saved = await upsertQuotation(division, quotation); });
-    // A Proforma Invoice raised from an open quotation means that quotation was won.
-    if (saved.docType === 'proforma' && saved.convertedFromId) {
+    // A Proforma Invoice (or, in Supply & Manufacturing, a Tax Invoice)
+    // raised from an open quotation means that quotation was won.
+    if (['proforma', 'invoice'].includes(saved.docType) && saved.convertedFromId) {
       const src = data[division].quotations.find(x => x.id === saved.convertedFromId);
-      if (src && ['sent', 'followup', undefined, null, ''].includes(src.status)) {
-        updateTracking(src.id, { status: 'won', statusNote: `PI ${saved.refNo || ''}`.trim() }).catch(() => {});
+      if (src && ['quotation', 'tpm', undefined].includes(src.docType) && ['sent', 'followup', undefined, null, ''].includes(src.status)) {
+        updateTracking(src.id, { status: 'won', statusNote: `${saved.docType === 'invoice' ? 'Invoice' : 'PI'} ${saved.refNo || ''}`.trim() }).catch(() => {});
       }
     }
     return saved;
@@ -196,19 +210,20 @@ export default function App() {
   const openQuotation = (q) => { setFocusId(q.id); setView('history'); };
   const openQuotationIn = (divKey, q) => { setDivision(divKey); setFocusId(q.id); setView('history'); };
   const newForClient = (c) => {
-    const blank = blankQuotation(DIVISIONS[division], data[division]?.settings);
+    const blank = blankFor(division, data[division]?.settings);
     setDraft({ ...blank, client: { ...blank.client, ...c.details } });
     setView('new');
   };
 
   const pickDivision = (key) => {
+    if (!data[key]) return;
     setDivision(key);
     setView('new');
-    setDraft(blankQuotation(DIVISIONS[key], data[key]?.settings));
+    setDraft(blankFor(key, data[key]?.settings));
   };
 
   const startNewQuotation = () => {
-    setDraft(blankQuotation(DIVISIONS[division], divData?.settings));
+    setDraft(blankFor(division, divData?.settings));
     setView('new');
   };
 
@@ -219,6 +234,10 @@ export default function App() {
 
   const convertToPI = (quotation) => {
     setDraft(convertToProformaInvoice(quotation));
+    setView('new');
+  };
+  const convertTrade = (doc, toType) => {
+    setDraft(convertTradeDoc(doc, toType, data.tr?.settings));
     setView('new');
   };
 
@@ -281,7 +300,7 @@ export default function App() {
   if (!division) {
     return (
       <div className="min-h-screen bg-slate-50">
-        <DivisionPicker onPick={pickDivision} />
+        <DivisionPicker onPick={pickDivision} unavailable={trError ? { tr: 'Needs a one-time database update (the trade_division.sql file in Supabase).' } : {}} />
       </div>
     );
   }
@@ -301,13 +320,33 @@ export default function App() {
         onImportFile={handleImportFile}
         onSignOut={handleSignOut}
       />
-      {view === 'admin' && (
+      {view === 'admin' && div.trade && (
+        <TradeProductsPanel key={division} products={divData.systems} onSave={handleChangeSystems} />
+      )}
+      {view === 'settings' && div.trade && (
+        <TradeSettingsPanel key={division} settings={divData.settings} onChange={handleChangeSettings} />
+      )}
+      {view === 'new' && draft && div.trade && (
+        <TradeBuilder
+          key={draft.id}
+          div={div}
+          products={divData.systems}
+          draft={draft}
+          setDraft={setDraft}
+          saveQuotation={saveQuotation}
+          settings={divData.settings}
+          clients={clientDirectory}
+          onConvert={convertTrade}
+          onSaved={(q) => { setFocusId(q.id); setView('history'); }}
+        />
+      )}
+      {view === 'admin' && !div.trade && (
         <AdminPanel div={div} systems={divData.systems} onChangeSystems={handleChangeSystems} />
       )}
-      {view === 'settings' && (
+      {view === 'settings' && !div.trade && (
         <SettingsPanel div={div} settings={divData.settings} onChange={handleChangeSettings} />
       )}
-      {view === 'new' && draft && (
+      {view === 'new' && draft && !div.trade && (
         <QuotationBuilder
           div={div}
           systems={divData.systems}
@@ -337,12 +376,13 @@ export default function App() {
           onEdit={editFromHistory}
           onDelete={deleteQuotation}
           onConvertToPI={convertToPI}
+          onConvertTrade={convertTrade}
           settings={divData.settings}
         />
       )}
       {view !== 'new' && (
         <div className="no-print fixed bottom-5 right-5">
-          <Btn accentClasses={`${div.bg} text-white ${div.bgHover} shadow-lg`} onClick={startNewQuotation}><Plus size={16} /> New Quotation</Btn>
+          <Btn accentClasses={`${div.bg} text-white ${div.bgHover} shadow-lg`} onClick={startNewQuotation}><Plus size={16} /> {div.trade ? 'New Document' : 'New Quotation'}</Btn>
         </div>
       )}
     </div>

@@ -13,6 +13,9 @@ export const STATUSES = [
 ];
 export const statusOf = (q) => STATUSES.find(s => s.key === (q.status || 'sent')) || STATUSES[1];
 export const isOpen = (q) => ['sent', 'followup'].includes(q.status || 'sent');
+/** Documents that are offers to a client and so carry a sales status (trade division adds the manufacturing quote). */
+export const isQuoteType = (q) => ['quotation', 'tpm'].includes(q.docType || 'quotation');
+const isInr = (q) => !q.currency || q.currency === 'INR'; // dollar export documents are kept out of rupee totals
 
 /** Quotation dates are stored as dd-mm-yyyy; returns a local Date or null. */
 export function parseDocDate(s) {
@@ -53,8 +56,8 @@ export function followUpBucket(q, today = new Date()) {
 export function dashboardStats(all, period, today = new Date()) {
   const from = periodStart(period, today);
   const inPeriod = (q) => { const d = parseDocDate(q.date); return !from || (d && d >= from); };
-  const quotes = all.filter(q => (q.docType || 'quotation') === 'quotation' && inPeriod(q));
-  const pis = all.filter(q => q.docType === 'proforma' && inPeriod(q));
+  const quotes = all.filter(q => isQuoteType(q) && isInr(q) && inPeriod(q));
+  const pis = all.filter(q => q.docType === 'proforma' && isInr(q) && inPeriod(q));
   const value = (q) => computeTotals(q).grand;
   const sum = (list) => list.reduce((s, q) => s + value(q), 0);
 
@@ -70,7 +73,7 @@ export function dashboardStats(all, period, today = new Date()) {
     months.push({ key: monthKey(d), label: d.toLocaleString('en-IN', { month: 'short' }), quoted: 0, won: 0 });
   }
   for (const q of all) {
-    if ((q.docType || 'quotation') !== 'quotation' || (q.status || 'sent') === 'draft') continue;
+    if (!isQuoteType(q) || !isInr(q) || (q.status || 'sent') === 'draft') continue;
     const d = parseDocDate(q.date); if (!d) continue;
     const slot = months.find(m => m.key === monthKey(d)); if (!slot) continue;
     slot.quoted += value(q);
@@ -83,7 +86,7 @@ export function dashboardStats(all, period, today = new Date()) {
     if (b) followUps[b].push(q);
   }
   for (const k of Object.keys(followUps)) followUps[k].sort((a, b) => String(a.followUpDate).localeCompare(String(b.followUpDate)));
-  const noFollowUp = all.filter(q => (q.docType || 'quotation') === 'quotation' && isOpen(q) && !q.followUpDate);
+  const noFollowUp = all.filter(q => isQuoteType(q) && isOpen(q) && !q.followUpDate);
 
   const advance = all.filter(inPeriod).reduce((s, q) => s + computeTotals(q).advanceTotal, 0);
 

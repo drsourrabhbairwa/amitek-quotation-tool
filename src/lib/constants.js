@@ -1,4 +1,4 @@
-import { Droplets, Layers3 } from 'lucide-react';
+import { Droplets, Layers3, Boxes } from 'lucide-react';
 import { uid } from './ids';
 
 /* ============================================================
@@ -86,6 +86,30 @@ export const DIVISIONS = {
       },
     ],
   },
+};
+
+// Bulk supply (raw materials and packed products) and third-party
+// manufacturing. Unlike sf/wp it sells under a choice of companies
+// (Amitek Infra Jaipur / Mundra, APP Paints Chemicals) — see lib/trade.js.
+DIVISIONS.tr = {
+  key: 'tr',
+  label: 'Amitek Supply & Manufacturing',
+  short: 'TR',
+  Icon: Boxes,
+  ring: 'ring-indigo-800',
+  bg: 'bg-indigo-800',
+  bgHover: 'hover:bg-indigo-900',
+  text: 'text-indigo-800',
+  border: 'border-indigo-800',
+  lightBg: 'bg-indigo-50',
+  accent: 'indigo',
+  trade: true,
+  subtitle: 'Bulk supply · Third-party manufacturing · Export',
+  website: 'www.amitekinfra.com',
+  contact: '+91 93528 50707',
+  defaultSignatory: { name: '', role: 'Authorised Signatory' },
+  hasColorColumn: false,
+  defaultTerms: [],
 };
 
 export const STORAGE_KEYS = { sf: 'amitek-sf-data-v2', wp: 'amitek-wp-data-v2' };

@@ -140,18 +140,18 @@ export async function replaceSettings(divKey, settings) {
  * at nearly the same moment (see supabase/schema.sql increment_counter).
  * Throws on failure so the caller (QuotationBuilder.handleSave) can show
  * a clear "couldn't save" message instead of silently assigning nothing. */
-export async function getNextCounterNumber(divKey, docType) {
+export async function getNextCounterNumber(divKey, docType, year = currentYear()) {
   const { data, error } = await supabase.rpc('increment_counter', {
     p_division_key: divKey,
     p_doc_type: docType,
-    p_year: currentYear(),
+    p_year: year,
   });
   if (error) throw new Error(`Could not assign the next reference number: ${error.message}`);
   return data;
 }
 
 export function exportBackup(data) {
-  const payload = { app: 'amitek-quotation-tool', version: 3, exportedAt: new Date().toISOString(), sf: data.sf, wp: data.wp };
+  const payload = { app: 'amitek-quotation-tool', version: 3, exportedAt: new Date().toISOString(), sf: data.sf, wp: data.wp, tr: data.tr };
   const blob = new Blob([JSON.stringify(payload, null, 2)], { type: 'application/json' });
   const url = URL.createObjectURL(blob);
   const a = document.createElement('a');

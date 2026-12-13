@@ -41,7 +41,7 @@ export function buildClientDirectory(quotationsByDiv) {
       }
       const grand = computeTotals(q).grand;
       c.items.push({ divKey, q, grand, t });
-      if ((q.docType || 'quotation') === 'quotation' && (q.status || 'sent') !== 'draft') c.quotedValue += grand;
+      if (['quotation', 'tpm'].includes(q.docType || 'quotation') && (!q.currency || q.currency === 'INR') && (q.status || 'sent') !== 'draft') c.quotedValue += grand;
       if (q.status === 'won') c.wonValue += grand;
       c.lastAt = Math.max(c.lastAt, t);
     }

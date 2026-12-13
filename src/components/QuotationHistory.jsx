@@ -6,7 +6,9 @@ import { computeTotals, fmt } from '../lib/calc';
 import { downloadQuotationPdf } from '../lib/pdf';
 import { listRevisions } from '../lib/storage';
 import { StatusControl } from './StatusControl';
-import { STATUSES } from '../lib/pipeline';
+import { STATUSES, isQuoteType } from '../lib/pipeline';
+import { TradeDocument } from './trade/TradeDocument';
+import { DOC_TYPES, DOC_ORDER, CONVERSIONS, money } from '../lib/trade';
 
 const who = (email) => (email ? String(email).split('@')[0] : '');
 const when = (iso) => {
@@ -43,7 +45,8 @@ function VersionStrip({ div, current, versions, selected, onSelect }) {
   );
 }
 
-export function QuotationHistory({ div, quotations, onEdit, onDelete, onConvertToPI, settings, initialViewId, onTrack }) {
+export function QuotationHistory({ div, quotations, onEdit, onDelete, onConvertToPI, onConvertTrade, settings, initialViewId, onTrack }) {
+  const trade = !!div.trade;
   const [viewingId, setViewingId] = useState(initialViewId || null);
   const [orientationOverride, setOrientationOverride] = useState(null);
   const found = viewingId ? quotations.find(x => x.id === viewingId) : null;
@@ -75,10 +78,13 @@ export function QuotationHistory({ div, quotations, onEdit, onDelete, onConvertT
 
   const filtered = [...quotations].reverse()
     .filter(item => docTypeFilter === 'all' || (item.docType || 'quotation') === docTypeFilter)
-    .filter(item => statusFilter === 'all' || (statusFilter === 'open' ? ['sent', 'followup'].includes(item.status || 'sent') && (item.docType || 'quotation') === 'quotation' : (item.status || 'sent') === statusFilter && (item.docType || 'quotation') === 'quotation'))
+    .filter(item => statusFilter === 'all' || (statusFilter === 'open' ? ['sent', 'followup'].includes(item.status || 'sent') && isQuoteType(item) : (item.status || 'sent') === statusFilter && isQuoteType(item)))
     .filter(item =>
       (item.client?.name || '').toLowerCase().includes(q.toLowerCase()) || (item.refNo || '').toLowerCase().includes(q.toLowerCase())
     );
+  const typeFilters = trade
+    ? [['all', 'All'], ...DOC_ORDER.map(k => [k, DOC_TYPES[k].plural || DOC_TYPES[k].label])]
+    : [['all', 'All'], ['quotation', 'Quotations'], ['proforma', 'Proforma Invoices']];
 
   const handleDownloadPdf = async () => {
     if (!docRef.current || downloading || !viewing) return;
@@ -109,7 +115,10 @@ export function QuotationHistory({ div, quotations, onEdit, onDelete, onConvertT
             <Btn variant="outline" onClick={handleDownloadPdf} disabled={downloading}>
               {downloading ? <Loader2 size={14} className="animate-spin" /> : <Download size={14} />} Download PDF
             </Btn>
-            {!oldVersion && (viewing.docType || 'quotation') !== 'proforma' && (
+            {!oldVersion && trade && (CONVERSIONS[viewing.docType] || []).map(to => (
+              <Btn key={to} variant="outline" onClick={() => onConvertTrade(viewing, to)}><Receipt size={14} /> Make {DOC_TYPES[to].label}</Btn>
+            ))}
+            {!oldVersion && !trade && (viewing.docType || 'quotation') !== 'proforma' && (
               <Btn variant="outline" onClick={() => onConvertToPI(viewing)}><Receipt size={14} /> Convert to Proforma Invoice</Btn>
             )}
             {oldVersion ? (
@@ -119,7 +128,7 @@ export function QuotationHistory({ div, quotations, onEdit, onDelete, onConvertT
             )}
           </div>
         </div>
-        {!oldVersion && (viewing.docType || 'quotation') === 'quotation' && onTrack && (
+        {!oldVersion && isQuoteType(viewing) && onTrack && (
           <div className="no-print mb-3 flex items-center gap-2 flex-wrap">
             <span className="text-xs text-slate-500">Status:</span>
             <StatusControl quotation={viewing} onTrack={(patch) => onTrack(viewing.id, patch)} />
@@ -132,7 +141,9 @@ export function QuotationHistory({ div, quotations, onEdit, onDelete, onConvertT
           </div>
         )}
         <div ref={docRef}>
-          <QuotationDocument div={div} quotation={shown} editable={false} onChange={() => {}} settings={settings} />
+          {shown.kind === 'trade'
+            ? <TradeDocument doc={shown} editable={false} onChange={() => {}} />
+            : <QuotationDocument div={div} quotation={shown} editable={false} onChange={() => {}} settings={settings} />}
         </div>
       </div>
     );
@@ -140,8 +151,8 @@ export function QuotationHistory({ div, quotations, onEdit, onDelete, onConvertT
 
   return (
     <div className="max-w-6xl mx-auto px-3 sm:px-4 py-5">
-      <div className="flex items-center gap-1 mb-3">
-        {[['all', 'All'], ['quotation', 'Quotations'], ['proforma', 'Proforma Invoices']].map(([key, label]) => (
+      <div className="flex items-center gap-1 mb-3 flex-wrap">
+        {typeFilters.map(([key, label]) => (
           <button key={key} onClick={() => setDocTypeFilter(key)} className={`text-xs px-2.5 py-1 rounded-full border ${docTypeFilter === key ? `${div.bg} text-white ${div.border}` : 'border-slate-200 text-slate-500 hover:bg-slate-50'}`}>
             {label}
           </button>
@@ -168,15 +179,18 @@ export function QuotationHistory({ div, quotations, onEdit, onDelete, onConvertT
               <button className="text-left w-full" onClick={() => setViewing(item)}>
                 <div className="flex items-center gap-2 flex-wrap">
                   <span className="font-mono text-xs text-slate-400">{item.refNo}</span>
-                  {item.docType === 'proforma' && <span className="text-[10px] px-1.5 py-0.5 rounded-full bg-indigo-50 text-indigo-600 font-medium">PI</span>}
+                  {item.kind === 'trade'
+                    ? <span className="text-[10px] px-1.5 py-0.5 rounded-full bg-indigo-50 text-indigo-700 font-medium">{DOC_TYPES[item.docType]?.label}</span>
+                    : item.docType === 'proforma' && <span className="text-[10px] px-1.5 py-0.5 rounded-full bg-indigo-50 text-indigo-600 font-medium">PI</span>}
+                  {item.kind === 'trade' && item.seller && <span className="text-[10px] px-1.5 py-0.5 rounded-full bg-slate-100 text-slate-600">{item.seller.company} · {item.seller.unit}</span>}
                   {item.revision > 0 && <span className="text-[10px] px-1.5 py-0.5 rounded-full bg-slate-100 text-slate-600 font-medium">Rev {item.revision}</span>}
                   <span className="text-xs text-slate-400">{item.date}</span>
                   {item.updatedBy && <span className="text-[11px] text-slate-400">· last saved by {who(item.updatedBy)}{item.savedAt ? `, ${when(item.savedAt)}` : ''}</span>}
                 </div>
                 <div className="font-medium text-slate-800 text-sm truncate mt-0.5">{item.client?.name || 'Untitled client'}</div>
-                <div className={`text-sm font-semibold ${div.text} mt-0.5`}>₹ {fmt(grand)}{advanceTotal > 0 && <span className="text-xs font-normal text-slate-500"> · Advance ₹ {fmt(advanceTotal)} · Balance ₹ {fmt(balance)}</span>}</div>
+                <div className={`text-sm font-semibold ${div.text} mt-0.5`}>{item.kind === 'trade' ? money(grand, item.currency) : `₹ ${fmt(grand)}`}{advanceTotal > 0 && <span className="text-xs font-normal text-slate-500"> · Advance ₹ {fmt(advanceTotal)} · Balance ₹ {fmt(balance)}</span>}</div>
               </button>
-              {(item.docType || 'quotation') === 'quotation' && onTrack && (
+              {isQuoteType(item) && onTrack && (
                 <div className="mt-1.5"><StatusControl quotation={item} onTrack={(patch) => onTrack(item.id, patch)} compact /></div>
               )}
               </div>
@@ -191,7 +205,7 @@ export function QuotationHistory({ div, quotations, onEdit, onDelete, onConvertT
             </div>
           );
         })}
-        {filtered.length === 0 && <div className="text-center py-10 text-slate-400 text-sm">No quotations {q ? 'match your search' : 'yet'}.</div>}
+        {filtered.length === 0 && <div className="text-center py-10 text-slate-400 text-sm">No {trade ? 'documents' : 'quotations'} {q ? 'match your search' : 'yet'}.</div>}
       </div>
     </div>
   );

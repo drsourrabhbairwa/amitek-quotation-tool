@@ -5,10 +5,10 @@ import { SavingIndicator } from './ui/atoms';
 export function TopNav({ div, view, setView, onSwitchDivision, savingState, onExport, onImportFile, onSignOut }) {
   const tabs = [
     { key: 'dashboard', label: 'Dashboard', Icon: LayoutDashboard },
-    { key: 'new', label: 'New Quotation', Icon: FileText },
+    { key: 'new', label: div.trade ? 'New Document' : 'New Quotation', Icon: FileText },
     { key: 'history', label: 'History', Icon: History },
     { key: 'clients', label: 'Clients', Icon: Users },
-    { key: 'admin', label: 'Manage Systems', Icon: Settings2 },
+    { key: 'admin', label: div.trade ? 'Products' : 'Manage Systems', Icon: Settings2 },
     { key: 'settings', label: 'Settings', Icon: SlidersHorizontal },
   ];
   const fileInputRef = useRef(null);

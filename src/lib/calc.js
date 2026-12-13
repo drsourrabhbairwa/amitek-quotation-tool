@@ -3,6 +3,7 @@
    ============================================================ */
 
 import { SELLER_STATE } from './constants';
+import { computeTradeTotals } from './trade';
 
 export const num = (v) => { const n = parseFloat(v); return isNaN(n) ? 0 : n; };
 
@@ -38,6 +39,7 @@ export function lineItemsSubtotal(lineItems) {
  *  - GST is a single overall percentage (as in the original tool)
  */
 export function computeTotals(quotation) {
+  if (quotation && quotation.kind === 'trade') return computeTradeTotals(quotation);
   const lineItems = quotation.lineItems || [];
   const gstPercent = quotation.gstPercent;
   const subtotal = lineItemsSubtotal(lineItems);

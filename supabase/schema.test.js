@@ -246,3 +246,34 @@ describe('waterproofing calculator tables', () => {
     await expect(db.exec(`insert into calculator_config (id) values (2)`)).rejects.toThrow();
   });
 });
+
+describe('Supply & Manufacturing division', () => {
+  let db;
+  beforeAll(async () => { db = await freshDb(); });
+  afterAll(async () => { await db.close(); });
+
+  it('has its own row and numbers each document type per company from 1', async () => {
+    const row = await db.query(`select division_key from division_data where division_key = 'tr'`);
+    expect(row.rows.length).toBe(1);
+    const next = async (t) => (await db.query(`select increment_counter('tr', $1, 2026) as n`, [t])).rows[0].n;
+    expect(await next('invoice:aipl_mun')).toBe(1);
+    expect(await next('invoice:aipl_mun')).toBe(2);
+    expect(await next('invoice:aipl_jpr')).toBe(1);
+    expect(await next('quotation:app')).toBe(1);
+  });
+
+  it('saves a trade document and keeps its revisions', async () => {
+    const doc = { id: 'trd_1', kind: 'trade', docType: 'invoice', refNo: 'AIPL/MUN/INV/26-27/001', lines: [] };
+    await db.query(`select upsert_quotation('tr', $1::jsonb)`, [JSON.stringify(doc)]);
+    await db.query(`select upsert_quotation('tr', $1::jsonb)`, [JSON.stringify({ ...doc, lines: [{ name: 'Toluene' }] })]);
+    const r = await db.query(`select jsonb_array_length(quotations) as n from division_data where division_key = 'tr'`);
+    expect(r.rows[0].n).toBe(1);
+    const revs = await db.query(`select count(*)::int as n from quotation_revisions where division_key = 'tr'`);
+    expect(revs.rows[0].n).toBe(1);
+  });
+
+  it('the update file can be run again safely', async () => {
+    await db.exec(readFileSync(join(__dirname, 'trade_division.sql'), 'utf8'));
+    await expect(db.query(`insert into division_data (division_key) values ('xx')`)).rejects.toThrow();
+  });
+});
