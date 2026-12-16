@@ -1,3 +1,5 @@
+import logoRed from '../../assets/amitek-logo-red.png';
+import logoBlack from '../../assets/amitek-logo-black.png';
 import React, { useEffect, useRef } from 'react';
 import { Check, Loader2, AlertCircle } from 'lucide-react';
 
@@ -90,17 +92,14 @@ export function EF({ editable, value, onChange, className = '', placeholder = ''
     : <TextInput value={value} onChange={onChange} placeholder={placeholder} accent={accent} className={className} />;
 }
 
-export function AmitekLogo({ w = 150, dataUrl = null }) {
+/** The AMITEK wordmark from the company's own logo files (transparent PNG).
+ * variant: 'red' (default) or 'black' (for black-and-white printing). */
+export function AmitekLogo({ w = 150, dataUrl = null, variant = 'red' }) {
   if (dataUrl) {
     // eslint-disable-next-line jsx-a11y/alt-text
     return <img src={dataUrl} style={{ width: w, maxHeight: w * 0.5 }} className="mx-auto object-contain" alt="Company logo" />;
   }
-  return (
-    // Plain wordmark, no background block (as the user asked).
-    <svg viewBox="0 0 300 70" width={w} className="mx-auto" role="img" aria-label="AMITEK">
-      <text x="150" y="47" textAnchor="middle" fontFamily="Arial, sans-serif" fontWeight="800" fontSize="44" letterSpacing="7" fill="#0f172a">AMITEK</text>
-    </svg>
-  );
+  return <img src={variant === 'black' ? logoBlack : logoRed} alt="AMITEK" style={{ width: w, height: 'auto' }} className="mx-auto block" />;
 }
 
 export function SavingIndicator({ state }) {

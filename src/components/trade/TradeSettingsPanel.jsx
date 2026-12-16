@@ -104,6 +104,9 @@ export function TradeSettingsPanel({ settings, onChange }) {
           <Field label="Default company for new documents">
             <select value={s.defaultSellerKey} onChange={e => patch({ defaultSellerKey: e.target.value })} className="w-full border border-slate-300 rounded-md px-2 py-1.5 text-sm">{s.sellers.map(x => <option key={x.key} value={x.key}>{x.company} · {x.unit}</option>)}</select>
           </Field>
+          <Field label="Logo colour on new documents">
+            <select value={s.logoVariant || 'red'} onChange={e => patch({ logoVariant: e.target.value })} className="w-full border border-slate-300 rounded-md px-2 py-1.5 text-sm"><option value="red">Red AMITEK logo</option><option value="black">Black AMITEK logo (for black and white printing)</option></select>
+          </Field>
           <Field label="Minimum margin % (warning below this)" hint="Shown only to you while making a document"><TextInput value={s.minMarginPercent} onChange={v => patch({ minMarginPercent: v })} accent={A} /></Field>
           <Field label="₹ per USD (starting value on export documents)"><TextInput value={s.usdRate} onChange={v => patch({ usdRate: v })} accent={A} /></Field>
           <Field label="Footer line" className="sm:col-span-2"><TextInput value={s.footer} onChange={v => patch({ footer: v })} accent={A} /></Field>

@@ -107,6 +107,7 @@ export function defaultTradeSettings() {
     signatory: { name: '', role: 'Authorised Signatory' },
     signatureImageDataUrl: null,
     defaultGstPercent: 18,
+    logoVariant: 'red', // 'red' or 'black' AMITEK logo on documents
     minMarginPercent: 10, // margin check warns below this (internal, never printed)
     usdRate: 84,
     footer: 'AMITEK IS A GOVT RECOGNISED MANUFACTURER & STAR EXPORT HOUSE FOR SPECIALITY COATINGS',
@@ -191,6 +192,7 @@ export function blankTradeDoc(docType = 'quotation', settings, sellerKey) {
     signatory: { ...s.signatory },
     signatureImageDataUrl: s.signatureImageDataUrl || null,
     footer: s.footer,
+    logoVariant: s.logoVariant || 'red',
     notes: '',
     convertedFromId: null, convertedFromRefNo: null, convertedFromType: null,
     createdAt: Date.now(), updatedAt: Date.now(),
