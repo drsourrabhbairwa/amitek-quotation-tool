@@ -188,7 +188,7 @@ export default function App() {
     } catch (e) {
       replaceLocalQuotation(divKey, before);
       throw new Error(/set_quotation_tracking|function/i.test(e.message)
-        ? 'Status tracking needs the latest database update (the .sql file) to be run once in Supabase.'
+        ? 'This needs the latest database update (the .sql file) to be run once in Supabase.'
         : "Couldn't update the status — check your connection and try again.");
     }
   };

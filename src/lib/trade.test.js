@@ -86,3 +86,97 @@ describe('trade documents', () => {
     expect(r.templates.tpm.payment).toBeTruthy();
   });
 });
+
+import { marginCheck, shipmentTotals, paymentStatus, receivables, dueDateOf, isExportType } from './trade';
+
+describe('margin check', () => {
+  it('flags a loss, a low margin and a missing cost; converts dollar prices at the document rate', () => {
+    const q = { ...blankTradeDoc('quotation', S), lines: [
+      line({ id: 'a', name: 'Toluene', qty: 100, rate: 120, cost: 100 }),        // 2,000 on 12,000 = 16.7% ok
+      line({ id: 'b', name: 'Beads', qty: 100, rate: 39.5, cost: 37 }),          // 250 on 3,950 = 6.3% low
+      line({ id: 'c', name: 'Xylene', qty: 10, rate: 90, cost: 95 }),            // loss
+      line({ id: 'd', name: 'No cost', qty: 10, rate: 50 }),
+      line({ id: 'e', name: 'Disc', qty: 100, rate: 100, discount: 10, cost: 85 }), // sells 9,000, cost 8,500 = 5.6% low
+    ] };
+    const m = marginCheck(q, 10);
+    expect(m.lines.map(l => l.level)).toEqual(['ok', 'low', 'loss', 'unknown', 'low']);
+    expect(m.lines[0].pct).toBe(16.7);
+    expect(m.lines[2].margin).toBe(-50);
+    expect(m.loss).toBe(true);
+    expect(m.missing).toBe(1);
+    expect(m.sell).toBe(12000 + 3950 + 900 + 9000);
+    const ex = { ...blankTradeDoc('export', S), lines: [line({ qty: 1000, rate: 0.62, cost: 39.5 })] };
+    ex.export.exchangeRate = 84;
+    expect(marginCheck(ex).lines[0]).toMatchObject({ sell: 52080, cost: 39500, level: 'ok' });
+    ex.export.exchangeRate = '';
+    expect(marginCheck(ex)).toMatchObject({ noRate: true });
+  });
+});
+
+describe('export shipping documents', () => {
+  it('Commercial Invoice and Packing List are export documents in USD with no GST under LUT', () => {
+    for (const t of ['commercial', 'packing']) {
+      const d = blankTradeDoc(t, S);
+      expect(isExportType(t)).toBe(true);
+      expect(d.currency).toBe('USD');
+      expect(d.sellerKey).toBe('aipl_mun');
+      expect(computeTradeTotals({ ...d, lines: [line({ qty: 10, rate: 2 })] }).gst).toBe(0);
+    }
+  });
+  it('works out packages and net/gross weight; typed weights win', () => {
+    const q = { lines: [
+      line({ qty: 20000, unit: 'Kg', packCount: 800, packType: 'Bag', grossWeight: 20160 }),
+      line({ qty: 2, unit: 'MT', packCount: 10, packType: 'Drum' }),
+      line({ qty: 50, unit: 'Pcs', packCount: 2, packType: 'Box', netWeight: 30, grossWeight: 33 }),
+    ] };
+    expect(shipmentTotals(q)).toEqual({ packages: 812, byType: { Bag: 800, Drum: 10, Box: 2 }, net: 22030, gross: 22193 });
+  });
+  it('Export PI turns into a Commercial Invoice (keeping money received) and a Packing List', () => {
+    const ex = { ...blankTradeDoc('export', S), id: 'ex1', refNo: 'AIPL/MUN/EXP/26-27/001', payments: [{ id: 'p', amount: 5000, date: '2026-12-10' }], lines: [line({ qty: 1 })] };
+    ex.export.portDischarge = 'San Antonio';
+    const ci = convertTradeDoc(ex, 'commercial', S);
+    expect(ci).toMatchObject({ docType: 'commercial', currency: 'USD', convertedFromId: 'ex1' });
+    expect(ci.export.portDischarge).toBe('San Antonio');
+    expect(ci.payments).toHaveLength(1);
+    expect(convertTradeDoc(ex, 'packing', S).payments).toHaveLength(0);
+    expect(tradeRefNo(sellerOf(S, 'aipl_mun'), 'packing', 3, '01-05-2026')).toBe('AIPL/MUN/PL/26-27/003');
+  });
+});
+
+describe('payments', () => {
+  const inv = (o = {}) => {
+    const d = { ...blankTradeDoc('invoice', S, 'aipl_jpr'), refNo: 'X/1', date: '01-12-2026', lines: [line({ qty: 688, rate: 120 })], ...o };
+    d.client.state = 'Rajasthan';
+    return d;
+  };
+  it('due date is the bill date plus credit days', () => {
+    expect(dueDateOf(inv())).toBe('01-12-2026');
+    expect(dueDateOf(inv({ meta: { ...inv().meta, creditDays: 30 } }))).toBe('31-12-2026');
+    expect(dueDateOf(inv({ date: '15-01-2027', meta: { ...inv().meta, creditDays: '45' } }))).toBe('01-03-2027');
+  });
+  it('balance, part payment and overdue days', () => {
+    const today = new Date(2026, 11, 13);
+    let p = paymentStatus(inv(), today);
+    expect(p).toMatchObject({ grand: 97421, received: 0, balance: 97421, state: 'unpaid', overdue: true, daysLate: 12 });
+    p = paymentStatus(inv({ meta: { ...inv().meta, creditDays: 30 }, payments: [{ amount: 50000 }, { amount: '7421' }] }), today);
+    expect(p).toMatchObject({ received: 57421, balance: 40000, state: 'part', overdue: false });
+    p = paymentStatus(inv({ payments: [{ amount: 97421 }] }), today);
+    expect(p).toMatchObject({ state: 'paid', balance: 0, overdue: false });
+    expect(paymentStatus(inv({ payments: [{ amount: 98000 }] }), today).extra).toBe(579);
+  });
+  it('money to collect: a PI stops counting once invoiced; closed and paid bills are left out; ₹ and $ apart', () => {
+    const today = new Date(2026, 11, 13);
+    const pi = { ...inv(), id: 'pi1', docType: 'proforma' };
+    const billOfPi = { ...inv(), id: 'in1', convertedFromId: 'pi1', payments: [{ amount: 20000 }] };
+    const other = { ...inv(), id: 'in2', meta: { ...inv().meta, creditDays: 30 } };
+    const closed = { ...inv(), id: 'in3', collectionClosed: true };
+    const paid = { ...inv(), id: 'in4', payments: [{ amount: 97421 }] };
+    const draft = { ...inv(), id: 'in5', refNo: '' };
+    const quote = { ...inv(), id: 'q1', docType: 'quotation' };
+    const ex = { ...blankTradeDoc('export', S), id: 'ex1', refNo: 'E/1', date: '01-12-2026', lines: [line({ qty: 1000, rate: 0.62 })] };
+    const r = receivables([pi, billOfPi, other, closed, paid, draft, quote, ex], today);
+    expect(r.rows.map(x => x.doc.id)).toEqual(['in1', 'ex1', 'in2']);
+    expect(r.totals.INR).toEqual({ balance: 77421 + 97421, overdue: 77421, count: 2 });
+    expect(r.totals.USD).toEqual({ balance: 620, overdue: 620, count: 1 });
+  });
+});

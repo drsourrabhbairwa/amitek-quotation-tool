@@ -19,8 +19,17 @@ export const DOC_TYPES = {
   invoice: { key: 'invoice', label: 'Tax Invoice', title: 'TAX INVOICE', code: 'INV' },
   export: { key: 'export', label: 'Export Proforma', title: 'EXPORT PROFORMA INVOICE', code: 'EXP' },
   tpm: { key: 'tpm', label: 'Manufacturing Quote', title: 'THIRD-PARTY MANUFACTURING QUOTATION', code: 'TPM' },
+  commercial: { key: 'commercial', label: 'Commercial Invoice', title: 'COMMERCIAL INVOICE', code: 'CI' },
+  packing: { key: 'packing', label: 'Packing List', title: 'PACKING LIST', code: 'PL' },
 };
-export const DOC_ORDER = ['quotation', 'proforma', 'invoice', 'export', 'tpm'];
+export const DOC_ORDER = ['quotation', 'proforma', 'invoice', 'tpm', 'export', 'commercial', 'packing'];
+/** Export documents: priced in USD, no GST under LUT, export bank, shipping details. */
+export const EXPORT_TYPES = ['export', 'commercial', 'packing'];
+export const isExportType = (t) => EXPORT_TYPES.includes(t);
+/** Documents that ask the buyer for money, so payments can be recorded against them. */
+export const BILL_TYPES = ['proforma', 'invoice', 'export', 'commercial'];
+/** Documents whose credit days and due date matter. */
+export const PAYMENT_MODES = ['NEFT / RTGS', 'UPI', 'Cheque', 'Cash', 'Bank transfer (TT)', 'Letter of Credit', 'Other'];
 /** Which documents each one can be turned into (a new, separately numbered document). */
 export const CONVERSIONS = {
   quotation: ['proforma', 'invoice'],
@@ -76,11 +85,14 @@ export const DEFAULT_SELLERS = [
 const DOMESTIC_TERMS = [
   { title: 'Terms & Conditions', content: '1. Goods once sold will not be taken back.\n2. Interest @ 18% p.a. will be charged if payment is not made by the due date.\n3. Please check the material on delivery; claims after use will not be accepted.\n4. For industrial use only.\n5. Subject to Jaipur jurisdiction only.' },
 ];
+const EXPORT_DECLARATION = [{ title: 'Declaration', content: 'We declare that this invoice shows the actual price of the goods described and that all particulars are true and correct.' }];
 const DEFAULT_TEMPLATES = {
   quotation: { validity: '15 days from the date of this quotation', payment: '100% advance against Proforma Invoice', delivery: 'Within 7 days of receiving the advance', terms: [{ title: 'Terms & Conditions', content: '1. Prices are ex-works unless a destination is mentioned.\n2. GST extra as applicable.\n3. Freight, loading and unloading as mentioned; otherwise extra at actuals.\n4. Prices may change with raw material prices after the validity date.\n5. Subject to Jaipur jurisdiction only.' }] },
   proforma: { validity: '', payment: '100% advance against this Proforma Invoice, or 30 days credit against a Bank Guarantee', delivery: 'Prompt, after receipt of payment', terms: DOMESTIC_TERMS },
   invoice: { validity: '', payment: 'As agreed', delivery: '', terms: DOMESTIC_TERMS },
-  export: { validity: '', payment: 'To be agreed with the buyer', delivery: 'Dispatch of material: prompt', terms: [{ title: 'Declaration', content: 'We declare that this invoice shows the actual price of the goods described and that all particulars are true and correct.' }] },
+  export: { validity: '', payment: 'To be agreed with the buyer', delivery: 'Dispatch of material: prompt', terms: EXPORT_DECLARATION },
+  commercial: { validity: '', payment: 'As per the Proforma Invoice', delivery: '', terms: EXPORT_DECLARATION },
+  packing: { validity: '', payment: '', delivery: '', terms: [{ title: 'Declaration', content: 'We declare that the packing details shown above are true and correct.' }] },
   tpm: { validity: '30 days', payment: '50% advance with the purchase order, balance before dispatch', delivery: 'Trial batch in 7–10 days; regular batches in 15–20 days after approval', terms: [
     { title: 'Manufacturing Terms', content: '1. The formulation is developed and made by us to the agreed specification; the client approves a trial batch before regular production.\n2. Packing material, labels and artwork with the client\'s brand are supplied or approved by the client.\n3. Minimum order quantity (MOQ) applies per batch as shown above.\n4. Raw material price changes above 5% will be shared before the next batch.\n5. Both parties keep the formulation and business details confidential.' },
     { title: 'Commercial Terms', content: '1. GST extra as applicable.\n2. Freight extra unless mentioned.\n3. Subject to Jaipur jurisdiction only.' },
@@ -95,6 +107,7 @@ export function defaultTradeSettings() {
     signatory: { name: '', role: 'Authorised Signatory' },
     signatureImageDataUrl: null,
     defaultGstPercent: 18,
+    minMarginPercent: 10, // margin check warns below this (internal, never printed)
     usdRate: 84,
     footer: 'AMITEK IS A GOVT RECOGNISED MANUFACTURER & STAR EXPORT HOUSE FOR SPECIALITY COATINGS',
   };
@@ -134,26 +147,26 @@ export function tradeRefNo(seller, docType, number, dateStr) {
 export const counterKey = (docType, sellerKey) => `${docType}:${sellerKey}`;
 
 export function blankTradeLine(gstPercent = 18) {
-  return { id: uid('tl'), productId: null, name: '', spec: '', hsn: '', packSize: '', packUnit: 'Kg', packType: 'Bag', packCount: '', qty: '', unit: 'Kg', rate: '', discount: '', gstPercent, moq: '', leadTime: '' };
+  return { id: uid('tl'), productId: null, name: '', spec: '', hsn: '', packSize: '', packUnit: 'Kg', packType: 'Bag', packCount: '', qty: '', unit: 'Kg', rate: '', discount: '', gstPercent, moq: '', leadTime: '', cost: '', netWeight: '', grossWeight: '' };
 }
 export function productToLine(p, currency = 'INR', fallbackGst = 18) {
   return {
     ...blankTradeLine(p.gstPercent ?? fallbackGst), productId: p.id, name: p.name || '', spec: p.spec || '', hsn: p.hsn || '',
     packSize: p.packSize ?? '', packUnit: p.unit || 'Kg', packType: p.packType || 'Bag', unit: p.unit || 'Kg',
-    rate: currency === 'USD' ? (p.rateUsd ?? '') : (p.rate ?? ''), moq: p.moq || '',
+    rate: currency === 'USD' ? (p.rateUsd ?? '') : (p.rate ?? ''), moq: p.moq || '', cost: p.cost ?? '',
   };
 }
 export function blankProduct() {
-  return { id: uid('prd'), name: '', spec: '', hsn: '', packType: 'Bag', packSize: 25, unit: 'Kg', rate: '', rateUsd: '', gstPercent: 18, moq: '', category: '' };
+  return { id: uid('prd'), name: '', spec: '', hsn: '', packType: 'Bag', packSize: 25, unit: 'Kg', rate: '', rateUsd: '', cost: '', gstPercent: 18, moq: '', category: '' };
 }
 
 const party = () => ({ name: '', contact: '', address: '', phone: '', email: '', state: '', stateCode: '', gstin: '', country: 'India' });
 
 export function blankTradeDoc(docType = 'quotation', settings, sellerKey) {
   const s = settings || defaultTradeSettings();
-  const seller = sellerOf(s, sellerKey || (docType === 'export' ? 'aipl_mun' : s.defaultSellerKey));
+  const seller = sellerOf(s, sellerKey || (isExportType(docType) ? 'aipl_mun' : s.defaultSellerKey));
   const tpl = s.templates[docType] || {};
-  const isExport = docType === 'export';
+  const isExport = isExportType(docType);
   return {
     id: uid('trd'), kind: 'trade', refNo: '', division: 'tr', docType, date: todayStr(),
     sellerKey: seller.key, seller: JSON.parse(JSON.stringify(seller)),
@@ -163,11 +176,14 @@ export function blankTradeDoc(docType = 'quotation', settings, sellerKey) {
     meta: {
       validity: tpl.validity || '', paymentTerms: tpl.payment || '', deliveryTerms: tpl.delivery || '',
       buyerOrderNo: '', buyerOrderDate: '', dispatchThrough: '', vehicleNo: '', ewayBill: '', destination: '', lrNo: '', otherRef: '',
+      creditDays: '',
     },
     export: {
       incoterm: 'FOB', portLoading: 'Mundra, India', portDischarge: '', finalDestination: '', countryOrigin: 'India', countryDestination: '',
       preCarriage: '', placeOfReceipt: 'Mundra (India)', vessel: '', lut: true, lutNo: '', exchangeRate: s.usdRate || '',
+      shippingBillNo: '', shippingBillDate: '', blNo: '', containerNo: '', sealNo: '', marks: '',
     },
+    payments: [], collectionClosed: false,
     lines: [],
     charges: [],
     showDiscount: false,
@@ -189,7 +205,9 @@ export function convertTradeDoc(src, toType, settings) {
     sellerKey: src.sellerKey, seller: JSON.parse(JSON.stringify(src.seller)),
     currency: src.currency, client: { ...src.client }, consigneeSame: src.consigneeSame, consignee: { ...src.consignee },
     placeOfSupply: src.placeOfSupply, export: { ...src.export },
-    meta: { ...fresh.meta, buyerOrderNo: src.meta?.buyerOrderNo || '', buyerOrderDate: src.meta?.buyerOrderDate || '', destination: src.meta?.destination || '', paymentTerms: src.meta?.paymentTerms || fresh.meta.paymentTerms, deliveryTerms: src.meta?.deliveryTerms || fresh.meta.deliveryTerms },
+    meta: { ...fresh.meta, buyerOrderNo: src.meta?.buyerOrderNo || '', buyerOrderDate: src.meta?.buyerOrderDate || '', destination: src.meta?.destination || '', paymentTerms: src.meta?.paymentTerms || fresh.meta.paymentTerms, deliveryTerms: src.meta?.deliveryTerms || fresh.meta.deliveryTerms, creditDays: src.meta?.creditDays || '' },
+    // Money already received against the Proforma moves with it to the bill that replaces it.
+    payments: (['invoice', 'commercial'].includes(toType) && BILL_TYPES.includes(src.docType)) ? (src.payments || []).map(p => ({ ...p })) : [],
     lines: (src.lines || []).map(l => ({ ...l, id: uid('tl') })),
     charges: (src.charges || []).map(c => ({ ...c, id: uid('tc') })),
     showDiscount: src.showDiscount,
@@ -204,7 +222,8 @@ export function reconcileTradeDoc(q, settings) {
     ...b, ...q,
     client: { ...b.client, ...(q.client || {}) }, consignee: { ...b.consignee, ...(q.consignee || {}) },
     meta: { ...b.meta, ...(q.meta || {}) }, export: { ...b.export, ...(q.export || {}) },
-    seller: q.seller || b.seller, lines: q.lines || [], charges: q.charges || [], terms: q.terms || b.terms,
+    seller: q.seller || b.seller, lines: (q.lines || []).map(l => ({ cost: '', netWeight: '', grossWeight: '', ...l })), charges: q.charges || [], terms: q.terms || b.terms,
+    payments: Array.isArray(q.payments) ? q.payments : [],
   };
 }
 
@@ -234,7 +253,7 @@ export function placeOfSupply(q) {
  * and client screens work unchanged.
  */
 export function computeTradeTotals(q) {
-  const isExport = q.docType === 'export';
+  const isExport = isExportType(q.docType);
   const usd = q.currency === 'USD';
   const lines = (q.lines || []).map(l => ({ ...l, amount: lineAmount(l) }));
   const subtotal = lines.reduce((s, l) => s + l.amount, 0);
@@ -331,3 +350,97 @@ export function money(v, currency = 'INR') {
   return '₹ ' + n.toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
 }
 export const fmtQty = (v) => num(v).toLocaleString('en-IN', { maximumFractionDigits: 3 });
+
+/* ---------- margin check (internal; never printed) ---------- */
+/**
+ * Compares each line's selling value with its cost price. Cost is kept per
+ * unit in rupees (Products tab), so a dollar document is converted at its
+ * ₹-per-USD rate. Margin % is on the selling value: (sell − cost) ÷ sell.
+ * level: 'loss' (below cost), 'low' (below the minimum %), 'ok', or
+ * 'unknown' (no cost entered, or a dollar document with no exchange rate).
+ */
+export function marginCheck(q, minPct = 10) {
+  const usd = q.currency === 'USD';
+  const fx = usd ? num(q.export?.exchangeRate) : 1;
+  const lines = (q.lines || []).map(l => {
+    const qty = num(l.qty), costUnit = num(l.cost);
+    const sell = r2(lineAmount(l) * fx), cost = r2(costUnit * qty);
+    if (!(costUnit > 0) || !(qty > 0) || !(fx > 0) || !(sell > 0)) return { id: l.id, name: l.name, sell, cost: costUnit > 0 ? cost : null, margin: null, pct: null, level: 'unknown' };
+    const margin = r2(sell - cost), pct = Math.round(margin / sell * 1000) / 10;
+    return { id: l.id, name: l.name, sell, cost, margin, pct, level: margin < 0 ? 'loss' : pct < minPct ? 'low' : 'ok' };
+  });
+  const known = lines.filter(l => l.level !== 'unknown');
+  const sell = r2(known.reduce((s, l) => s + l.sell, 0)), cost = r2(known.reduce((s, l) => s + l.cost, 0));
+  const margin = r2(sell - cost);
+  return {
+    lines, sell, cost, margin, pct: sell > 0 ? Math.round(margin / sell * 1000) / 10 : null,
+    loss: lines.some(l => l.level === 'loss'), low: lines.some(l => l.level === 'low'),
+    missing: lines.filter(l => l.level === 'unknown' && (l.name || '').trim()).length,
+    noRate: usd && !(fx > 0),
+  };
+}
+
+/* ---------- weights and packages (Commercial Invoice, Packing List) ---------- */
+const KG_PER_UNIT = { Kg: 1, MT: 1000 };
+/** Net weight of a line in kg: typed in, else worked out from the quantity when its unit is Kg or MT. */
+export function lineNetKg(l) {
+  if (num(l.netWeight) > 0) return num(l.netWeight);
+  const f = KG_PER_UNIT[l.unit];
+  return f ? num(l.qty) * f : 0;
+}
+/** Gross weight in kg (with packing): typed in, else the net weight. */
+export const lineGrossKg = (l) => num(l.grossWeight) > 0 ? num(l.grossWeight) : lineNetKg(l);
+export function shipmentTotals(q) {
+  const lines = q.lines || [];
+  const byType = {};
+  lines.forEach(l => { const n = num(l.packCount); if (n) byType[l.packType || 'Package'] = (byType[l.packType || 'Package'] || 0) + n; });
+  return {
+    packages: Object.values(byType).reduce((a, b) => a + b, 0), byType,
+    net: Math.round(lines.reduce((s, l) => s + lineNetKg(l), 0) * 1000) / 1000,
+    gross: Math.round(lines.reduce((s, l) => s + lineGrossKg(l), 0) * 1000) / 1000,
+  };
+}
+
+/* ---------- payments and money to collect ---------- */
+const parseDmy = (s) => { const m = /^(\d{1,2})-(\d{1,2})-(\d{4})$/.exec(String(s || '').trim()); return m ? new Date(+m[3], +m[2] - 1, +m[1]) : null; };
+const dmy = (d) => `${String(d.getDate()).padStart(2, '0')}-${String(d.getMonth() + 1).padStart(2, '0')}-${d.getFullYear()}`;
+const dayStart = (d) => new Date(d.getFullYear(), d.getMonth(), d.getDate());
+/** Due date (dd-mm-yyyy) = document date + credit days; the document date itself when there is no credit. */
+export function dueDateOf(q) {
+  const d = parseDmy(q.date);
+  if (!d) return '';
+  d.setDate(d.getDate() + Math.max(0, Math.round(num(q.meta?.creditDays))));
+  return dmy(d);
+}
+export function paymentStatus(q, today = new Date()) {
+  const t = computeTradeTotals(q);
+  const received = r2((q.payments || []).reduce((s, p) => s + num(p.amount), 0));
+  const balance = r2(t.grand - received);
+  const due = dueDateOf(q);
+  const dueD = parseDmy(due);
+  const daysLate = dueD ? Math.round((dayStart(today) - dayStart(dueD)) / 86400000) : 0;
+  const state = balance <= 0.004 ? 'paid' : received > 0 ? 'part' : 'unpaid';
+  return { grand: t.grand, received, balance: Math.max(balance, 0), extra: balance < -0.004 ? r2(-balance) : 0, currency: t.currency, due, state, overdue: state !== 'paid' && daysLate > 0, daysLate: Math.max(daysLate, 0) };
+}
+/**
+ * Bills still waiting for money. A Tax / Commercial Invoice counts; a
+ * Proforma counts only until an invoice is made from it (the invoice then
+ * carries the balance, so nothing is counted twice). A bill closed from the
+ * Payments panel (order cancelled) is left out. Rupee and dollar amounts
+ * are totalled separately.
+ */
+export function receivables(docs, today = new Date()) {
+  const billed = new Set((docs || []).filter(d => ['invoice', 'commercial'].includes(d.docType) && d.convertedFromId).map(d => d.convertedFromId));
+  const rows = (docs || [])
+    .filter(d => d.kind === 'trade' && BILL_TYPES.includes(d.docType) && !billed.has(d.id) && !d.collectionClosed && d.refNo)
+    .map(d => ({ doc: d, ...paymentStatus(d, today) }))
+    .filter(r => r.state !== 'paid')
+    .sort((a, b) => (parseDmy(a.due) || 0) - (parseDmy(b.due) || 0));
+  const totals = {};
+  rows.forEach(r => {
+    const t = totals[r.currency] || (totals[r.currency] = { balance: 0, overdue: 0, count: 0 });
+    t.balance = r2(t.balance + r.balance); t.count += 1;
+    if (r.overdue) t.overdue = r2(t.overdue + r.balance);
+  });
+  return { rows, totals };
+}

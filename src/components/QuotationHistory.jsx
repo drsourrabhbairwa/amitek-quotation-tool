@@ -8,7 +8,8 @@ import { listRevisions } from '../lib/storage';
 import { StatusControl } from './StatusControl';
 import { STATUSES, isQuoteType } from '../lib/pipeline';
 import { TradeDocument } from './trade/TradeDocument';
-import { DOC_TYPES, DOC_ORDER, CONVERSIONS, money } from '../lib/trade';
+import { DOC_TYPES, DOC_ORDER, CONVERSIONS, BILL_TYPES, money, shipmentTotals } from '../lib/trade';
+import { PaymentsPanel, PaymentChip } from './trade/PaymentsPanel';
 
 const who = (email) => (email ? String(email).split('@')[0] : '');
 const when = (iso) => {
@@ -134,6 +135,9 @@ export function QuotationHistory({ div, quotations, onEdit, onDelete, onConvertT
             <StatusControl quotation={viewing} onTrack={(patch) => onTrack(viewing.id, patch)} />
           </div>
         )}
+        {!oldVersion && viewing.kind === 'trade' && BILL_TYPES.includes(viewing.docType) && onTrack && (
+          <PaymentsPanel doc={viewing} onTrack={onTrack} />
+        )}
         <VersionStrip div={div} current={viewing} versions={versions} selected={selectedRev} onSelect={setSelectedRev} />
         {oldVersion && (
           <div className="no-print mb-3 text-xs bg-amber-50 border border-amber-200 text-amber-800 rounded-md px-3 py-2">
@@ -188,8 +192,11 @@ export function QuotationHistory({ div, quotations, onEdit, onDelete, onConvertT
                   {item.updatedBy && <span className="text-[11px] text-slate-400">· last saved by {who(item.updatedBy)}{item.savedAt ? `, ${when(item.savedAt)}` : ''}</span>}
                 </div>
                 <div className="font-medium text-slate-800 text-sm truncate mt-0.5">{item.client?.name || 'Untitled client'}</div>
-                <div className={`text-sm font-semibold ${div.text} mt-0.5`}>{item.kind === 'trade' ? money(grand, item.currency) : `₹ ${fmt(grand)}`}{advanceTotal > 0 && <span className="text-xs font-normal text-slate-500"> · Advance ₹ {fmt(advanceTotal)} · Balance ₹ {fmt(balance)}</span>}</div>
+                <div className={`text-sm font-semibold ${div.text} mt-0.5`}>{item.kind === 'trade' ? (item.docType === 'packing' ? (() => { const st = shipmentTotals(item); return `${st.packages} packages · ${st.gross.toLocaleString('en-IN')} kg gross`; })() : money(grand, item.currency)) : `₹ ${fmt(grand)}`}{advanceTotal > 0 && <span className="text-xs font-normal text-slate-500"> · Advance ₹ {fmt(advanceTotal)} · Balance ₹ {fmt(balance)}</span>}</div>
               </button>
+              {item.kind === 'trade' && BILL_TYPES.includes(item.docType) && item.refNo && (
+                <div className="mt-1.5"><PaymentChip doc={item} /></div>
+              )}
               {isQuoteType(item) && onTrack && (
                 <div className="mt-1.5"><StatusControl quotation={item} onTrack={(patch) => onTrack(item.id, patch)} compact /></div>
               )}

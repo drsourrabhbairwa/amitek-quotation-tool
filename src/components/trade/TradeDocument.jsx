@@ -5,8 +5,10 @@ import { uid } from '../../lib/ids';
 import { suggestClients } from '../../lib/clients';
 import {
   DOC_TYPES, UNITS, PACK_TYPES, INCOTERMS, computeTradeTotals, tradeHsnSummary, wordsFor, money, fmtQty,
-  panFromGstin, placeOfSupply, blankTradeLine, num,
+  panFromGstin, placeOfSupply, blankTradeLine, num, isExportType, shipmentTotals, lineNetKg, lineGrossKg, dueDateOf,
 } from '../../lib/trade';
+
+const kg = (v) => `${num(v).toLocaleString('en-IN', { maximumFractionDigits: 3 })} kg`;
 
 /* ============================================================
    TRADE DOCUMENT — Quotation / Proforma / Tax Invoice / Export PI /
@@ -82,10 +84,14 @@ function PartyBox({ title, party, onChange, editable, clients, showSearch, isExp
 
 function LinesTable({ doc, editable, onLines, totals }) {
   const cur = doc.currency;
-  const isExport = doc.docType === 'export';
+  const isExport = isExportType(doc.docType);
   const isTpm = doc.docType === 'tpm';
+  const isPacking = doc.docType === 'packing';
+  const priced = !isPacking;
+  // Weight columns: always on a Packing List; on a Commercial Invoice only while editing (its print shows totals).
+  const showWeights = isPacking || (doc.docType === 'commercial' && editable);
   const showGst = !isExport;
-  const showDisc = doc.showDiscount || doc.lines.some(l => num(l.discount));
+  const showDisc = priced && (doc.showDiscount || doc.lines.some(l => num(l.discount)));
   const lines = doc.lines;
   const upd = (id, patch) => onLines(lines.map(l => {
     if (l.id !== id) return l;
@@ -110,11 +116,14 @@ function LinesTable({ doc, editable, onLines, totals }) {
             <th className={`${th} ${editable ? 'w-40' : 'w-28'}`}>Packing</th>
             {isTpm && <th className={`${th} w-20`}>MOQ</th>}
             <th className={`${th} w-20 text-right`}>Quantity</th>
-            <th className={`${th} w-24 text-right`}>Rate ({ccy})</th>
-            <th className={`${th} ${editable ? 'w-16' : 'w-12'}`}>per</th>
+            {!priced && <th className={`${th} w-12`}>Unit</th>}
+            {priced && <th className={`${th} w-24 text-right`}>Rate ({ccy})</th>}
+            {priced && <th className={`${th} ${editable ? 'w-16' : 'w-12'}`}>per</th>}
             {showDisc && <th className={`${th} w-14 text-right`}>Disc %</th>}
             {showGst && <th className={`${th} w-14 text-right`}>GST %</th>}
-            <th className={`${th} w-28 text-right`}>Amount ({ccy})</th>
+            {showWeights && <th className={`${th} w-24 text-right`}>Net Wt (kg)</th>}
+            {showWeights && <th className={`${th} w-24 text-right`}>Gross Wt (kg)</th>}
+            {priced && <th className={`${th} w-28 text-right`}>Amount ({ccy})</th>}
             {editable && <th className={`${th} w-16 no-print`} />}
           </tr>
         </thead>
@@ -151,11 +160,13 @@ function LinesTable({ doc, editable, onLines, totals }) {
                 </td>
                 {isTpm && <td className={`${td} text-center`}>{editable ? <input className={inp} value={l.moq} onChange={e => upd(l.id, { moq: e.target.value })} placeholder="e.g. 1 MT" /> : l.moq}</td>}
                 <td className={`${td} text-right`}>{editable ? <input className={`${inp} text-right`} value={l.qty} onChange={e => upd(l.id, { qty: e.target.value })} /> : fmtQty(l.qty)}</td>
-                <td className={`${td} text-right`}>{editable ? <input className={`${inp} text-right`} value={l.rate} onChange={e => upd(l.id, { rate: e.target.value })} /> : num(l.rate).toLocaleString(cur === 'USD' ? 'en-US' : 'en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}</td>
+                {priced && <td className={`${td} text-right`}>{editable ? <input className={`${inp} text-right`} value={l.rate} onChange={e => upd(l.id, { rate: e.target.value })} /> : num(l.rate).toLocaleString(cur === 'USD' ? 'en-US' : 'en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}</td>}
                 <td className={`${td} text-center`}>{editable ? <select className={inp} value={l.unit} onChange={e => upd(l.id, { unit: e.target.value })}>{UNITS.map(u => <option key={u}>{u}</option>)}</select> : l.unit}</td>
                 {showDisc && <td className={`${td} text-right`}>{editable ? <input className={`${inp} text-right`} value={l.discount} onChange={e => upd(l.id, { discount: e.target.value })} /> : (num(l.discount) ? `${num(l.discount)}%` : '')}</td>}
                 {showGst && <td className={`${td} text-right`}>{editable ? <select className={`${inp} text-right`} value={String(num(l.gstPercent))} onChange={e => upd(l.id, { gstPercent: +e.target.value })}>{[0, 0.1, 3, 5, 12, 18, 28].map(r => <option key={r} value={r}>{r}</option>)}</select> : `${num(l.gstPercent)}%`}</td>}
-                <td className={`${td} text-right font-semibold tabular-nums`}>{amount.toLocaleString(cur === 'USD' ? 'en-US' : 'en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}</td>
+                {showWeights && <td className={`${td} text-right tabular-nums`}>{editable ? <input className={`${inp} text-right`} value={l.netWeight} onChange={e => upd(l.id, { netWeight: e.target.value })} placeholder={String(lineNetKg({ ...l, netWeight: '' }) || '')} title="Leave empty to use the quantity (Kg / MT)" /> : lineNetKg(l).toLocaleString('en-IN', { maximumFractionDigits: 3 })}</td>}
+                {showWeights && <td className={`${td} text-right tabular-nums`}>{editable ? <input className={`${inp} text-right`} value={l.grossWeight} onChange={e => upd(l.id, { grossWeight: e.target.value })} placeholder={String(lineNetKg(l) || '')} title="Weight with packing. Leave empty to use the net weight" /> : lineGrossKg(l).toLocaleString('en-IN', { maximumFractionDigits: 3 })}</td>}
+                {priced && <td className={`${td} text-right font-semibold tabular-nums`}>{amount.toLocaleString(cur === 'USD' ? 'en-US' : 'en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}</td>}
                 {editable && (
                   <td className={`${td} no-print`}>
                     <div className="flex gap-0.5 text-slate-400">
@@ -169,6 +180,20 @@ function LinesTable({ doc, editable, onLines, totals }) {
               </tr>
             );
           })}
+          {isPacking && lines.length > 0 && (() => {
+            const st = shipmentTotals(doc);
+            return (
+              <tr className="font-semibold bg-slate-50">
+                <td className={td} colSpan={3}>Total</td>
+                <td className={td}>{Object.entries(st.byType).map(([k, n]) => `${fmtQty(n)} ${k}${n > 1 && !/s$/.test(k) ? 's' : ''}`).join(' + ')}</td>
+                {isTpm && <td className={td} />}
+                <td className={td} colSpan={2} />
+                <td className={`${td} text-right tabular-nums`}>{st.net.toLocaleString('en-IN', { maximumFractionDigits: 3 })}</td>
+                <td className={`${td} text-right tabular-nums`}>{st.gross.toLocaleString('en-IN', { maximumFractionDigits: 3 })}</td>
+                {editable && <td className={`${td} no-print`} />}
+              </tr>
+            );
+          })()}
           {lines.length === 0 && (
             <tr><td className={`${td} text-center text-slate-400 py-6`} colSpan={12}>{editable ? 'Add a product from the list above, or add a blank row.' : 'No items'}</td></tr>
           )}
@@ -187,7 +212,7 @@ function Charges({ doc, editable, onCharges }) {
   const list = doc.charges || [];
   if (!editable && !list.length) return null;
   const upd = (id, p) => onCharges(list.map(c => c.id === id ? { ...c, ...p } : c));
-  const isExport = doc.docType === 'export';
+  const isExport = isExportType(doc.docType);
   return (
     <div className={editable ? 'no-print-empty' : ''}>
       {list.map(c => (
@@ -225,7 +250,13 @@ export function TradeDocument({ doc, editable, onChange, clients }) {
   const setExp = (k) => (v) => set({ export: { ...doc.export, [k]: v } });
   const s = doc.seller || {};
   const t = computeTradeTotals(doc);
-  const isExport = doc.docType === 'export';
+  const isExport = isExportType(doc.docType);
+  const isPacking = doc.docType === 'packing';
+  const isShipping = doc.docType === 'commercial' || isPacking;
+  const priced = !isPacking;
+  const hasCredit = ['proforma', 'invoice', 'commercial', 'export'].includes(doc.docType);
+  const ship = shipmentTotals(doc);
+  const due = num(doc.meta?.creditDays) > 0 ? dueDateOf(doc) : '';
   const isInvoiceLike = doc.docType === 'invoice' || doc.docType === 'proforma';
   const isOffer = doc.docType === 'quotation' || doc.docType === 'tpm';
   const cur = doc.currency;
@@ -255,7 +286,7 @@ export function TradeDocument({ doc, editable, onChange, clients }) {
         </div>
       </div>
 
-      {isExport && (
+      {isExport && !isPacking && (
         <div className="text-center text-[11px] font-semibold border border-slate-300 bg-slate-50 py-1 mb-3">
           {doc.export?.lut !== false
             ? `SUPPLY MEANT FOR EXPORT UNDER BOND / LETTER OF UNDERTAKING WITHOUT PAYMENT OF INTEGRATED TAX (IGST)${doc.export?.lutNo ? ` · LUT No. ${doc.export.lutNo}` : ''}`
@@ -296,8 +327,19 @@ export function TradeDocument({ doc, editable, onChange, clients }) {
             <Pair label="Port of discharge" value={doc.export.portDischarge} onChange={setExp('portDischarge')} editable={editable} />
             <Pair label="Final destination" value={doc.export.finalDestination} onChange={setExp('finalDestination')} editable={editable} />
             <Pair label="Vessel / voyage" value={doc.export.vessel} onChange={setExp('vessel')} editable={editable} />
-            <Pair label="Payment terms" value={doc.meta.paymentTerms} onChange={setMeta('paymentTerms')} editable={editable} wide />
-            <Pair label="Delivery" value={doc.meta.deliveryTerms} onChange={setMeta('deliveryTerms')} editable={editable} wide />
+            {isShipping && <>
+              <Pair label="Buyer's order no." value={doc.meta.buyerOrderNo} onChange={setMeta('buyerOrderNo')} editable={editable} />
+              <Pair label="Shipping bill no." value={doc.export.shippingBillNo} onChange={setExp('shippingBillNo')} editable={editable} mono />
+              <Pair label="Shipping bill date" value={doc.export.shippingBillDate} onChange={setExp('shippingBillDate')} editable={editable} />
+              <Pair label="B/L no." value={doc.export.blNo} onChange={setExp('blNo')} editable={editable} mono />
+              <Pair label="Container no." value={doc.export.containerNo} onChange={setExp('containerNo')} editable={editable} mono />
+              <Pair label="Seal no." value={doc.export.sealNo} onChange={setExp('sealNo')} editable={editable} mono />
+              <Pair label="Marks & numbers" value={doc.export.marks} onChange={setExp('marks')} editable={editable} multiline wide />
+            </>}
+            {!isPacking && <Pair label="Payment terms" value={doc.meta.paymentTerms} onChange={setMeta('paymentTerms')} editable={editable} wide />}
+            {!isPacking && <Pair label="Delivery" value={doc.meta.deliveryTerms} onChange={setMeta('deliveryTerms')} editable={editable} wide />}
+            {hasCredit && editable && <Pair label="Credit days (for due date)" value={doc.meta.creditDays} onChange={setMeta('creditDays')} editable placeholder="0" />}
+            {hasCredit && due && !editable && <Pair label="Due date" value={`${due} (${num(doc.meta.creditDays)} days)`} editable={false} />}
             {editable && (
               <div className="no-print col-span-2 flex items-center gap-3 text-[12px]">
                 <label className="flex items-center gap-1"><input type="checkbox" checked={doc.export.lut !== false} onChange={e => setExp('lut')(e.target.checked)} /> Under LUT (no IGST)</label>
@@ -309,6 +351,8 @@ export function TradeDocument({ doc, editable, onChange, clients }) {
           <>
             {isOffer && <Pair label="Valid till / validity" value={doc.meta.validity} onChange={setMeta('validity')} editable={editable} />}
             <Pair label="Mode / terms of payment" value={doc.meta.paymentTerms} onChange={setMeta('paymentTerms')} editable={editable} wide />
+            {hasCredit && editable && <Pair label="Credit days (for due date)" value={doc.meta.creditDays} onChange={setMeta('creditDays')} editable placeholder="0" />}
+            {hasCredit && due && !editable && <Pair label="Due date" value={`${due} (${num(doc.meta.creditDays)} days credit)`} editable={false} />}
             <Pair label={doc.docType === 'tpm' ? 'Lead time / delivery' : 'Delivery'} value={doc.meta.deliveryTerms} onChange={setMeta('deliveryTerms')} editable={editable} />
             <Pair label="Buyer's order no." value={doc.meta.buyerOrderNo} onChange={setMeta('buyerOrderNo')} editable={editable} />
             <Pair label="Order date" value={doc.meta.buyerOrderDate} onChange={setMeta('buyerOrderDate')} editable={editable} />
@@ -330,7 +374,7 @@ export function TradeDocument({ doc, editable, onChange, clients }) {
         )}
       </div>
 
-      {editable && (
+      {editable && priced && (
         <div className="no-print flex justify-end mb-1">
           <label className="flex items-center gap-1 text-[11px] text-slate-500"><input type="checkbox" checked={!!doc.showDiscount} onChange={e => set({ showDiscount: e.target.checked })} /> Discount column</label>
         </div>
@@ -338,10 +382,20 @@ export function TradeDocument({ doc, editable, onChange, clients }) {
       <LinesTable doc={doc} editable={editable} onLines={(lines) => set({ lines })} totals={t} />
 
       {/* Totals */}
+      {isPacking ? (
+        <div className="grid sm:grid-cols-3 gap-3 mt-3 avoid-break text-[12px]">
+          <div className="border border-slate-300 px-2 py-1.5"><div className={lbl}>Total packages</div><div className="font-semibold">{fmtQty(ship.packages)} ({Object.entries(ship.byType).map(([k, n]) => `${fmtQty(n)} ${k}`).join(', ') || '—'})</div></div>
+          <div className="border border-slate-300 px-2 py-1.5"><div className={lbl}>Total net weight</div><div className="font-semibold">{kg(ship.net)}</div></div>
+          <div className="border border-slate-300 px-2 py-1.5"><div className={lbl}>Total gross weight</div><div className="font-semibold">{kg(ship.gross)}</div></div>
+        </div>
+      ) : (
       <div className="grid sm:grid-cols-5 gap-4 mt-3 avoid-break">
         <div className="sm:col-span-3 text-[12px] space-y-2 order-2 sm:order-1">
           {Object.keys(t.qtyByUnit).length > 0 && (
             <div><span className={lbl}>Total quantity</span><div>{Object.entries(t.qtyByUnit).map(([u, q]) => `${fmtQty(q)} ${u}`).join(' + ')}</div></div>
+          )}
+          {doc.docType === 'commercial' && (ship.net > 0 || ship.packages > 0) && (
+            <div><span className={lbl}>Packages · net · gross weight</span><div>{fmtQty(ship.packages)} packages · {kg(ship.net)} net · {kg(ship.gross)} gross</div></div>
           )}
           <div><span className={lbl}>Amount chargeable (in words)</span><div className="font-semibold">{wordsFor(t.grand, cur)}</div></div>
           {!t.noTax && t.gst > 0 && <div><span className={lbl}>Tax amount (in words)</span><div>{wordsFor(t.gst, cur)}</div></div>}
@@ -364,6 +418,8 @@ export function TradeDocument({ doc, editable, onChange, clients }) {
           {isExport && editable && <div className="no-print text-[11px] text-slate-500 flex items-center justify-end gap-1 mt-1">₹ per USD: <input value={doc.export.exchangeRate} onChange={e => setExp('exchangeRate')(e.target.value)} className="w-16 border border-slate-300 rounded px-1 py-0.5 text-right" /></div>}
         </div>
       </div>
+
+      )}
 
       {/* HSN summary */}
       {hsn && hsn.rows.length > 0 && (
@@ -417,7 +473,12 @@ export function TradeDocument({ doc, editable, onChange, clients }) {
       )}
 
       {/* Bank + signature */}
-      <div className="mt-3 grid sm:grid-cols-2 border border-slate-300 avoid-break">
+      <div className={`mt-3 grid ${isPacking ? 'sm:grid-cols-2' : 'sm:grid-cols-2'} border border-slate-300 avoid-break`}>
+        {isPacking ? (
+          <div className="px-2 py-1.5 text-[11.5px] leading-snug border-b sm:border-b-0 sm:border-r border-slate-300">
+            {s.iec && <div>IEC No.: <span className="font-mono">{s.iec}</span></div>}
+          </div>
+        ) : (
         <div className="px-2 py-1.5 text-[11.5px] leading-snug border-b sm:border-b-0 sm:border-r border-slate-300">
           <div className={`${lbl} mb-0.5`}>Bank details</div>
           {bank && bank.accountNo ? (
@@ -429,6 +490,7 @@ export function TradeDocument({ doc, editable, onChange, clients }) {
           ) : <div className="text-slate-400">Add bank details in Settings</div>}
           {isExport && s.iec && <div className="mt-1">IEC No.: <span className="font-mono">{s.iec}</span></div>}
         </div>
+        )}
         <div className="px-2 py-1.5 text-right flex flex-col justify-between min-h-[96px]">
           <div className="text-[12px] font-semibold">for {s.legalName}</div>
           <div className="flex justify-end">{doc.signatureImageDataUrl && <img src={doc.signatureImageDataUrl} alt="" className="max-h-12 object-contain" />}</div>

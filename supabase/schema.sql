@@ -138,11 +138,12 @@ declare
   v_rev  int;
   v_user text := coalesce(auth.jwt() ->> 'email', auth.jwt() ->> 'sub', 'unknown');
   v_meta text[] := array['revision', 'updatedAt', 'updatedBy', 'createdBy', 'savedAt',
-                          'status', 'followUpDate', 'statusNote', 'statusLog'];
+                          'status', 'followUpDate', 'statusNote', 'statusLog', 'payments', 'collectionClosed'];
   -- Sales-tracking fields (status, follow-up) belong to the server copy:
   -- they are changed only through set_quotation_tracking, never by an
   -- editor save that may have been opened before someone changed them.
-  v_track text[] := array['status', 'followUpDate', 'statusNote', 'statusLog'];
+  -- Payments received are kept the same way (Supply & Manufacturing division).
+  v_track text[] := array['status', 'followUpDate', 'statusNote', 'statusLog', 'payments', 'collectionClosed'];
   v_kept  jsonb;
 begin
   -- Row lock first, so two people saving the same division at once are
@@ -213,9 +214,21 @@ begin
   end if;
 
   select coalesce(jsonb_object_agg(key, value), '{}'::jsonb) into v_patch
-  from jsonb_each(p_patch) where key in ('status', 'followUpDate', 'statusNote');
+  from jsonb_each(p_patch) where key in ('status', 'followUpDate', 'statusNote', 'payments', 'collectionClosed');
   if v_patch ? 'status' and (v_patch ->> 'status') not in ('draft', 'sent', 'followup', 'won', 'lost') then
     raise exception 'Unknown status %', v_patch ->> 'status';
+  end if;
+  if v_patch ? 'payments' then
+    if jsonb_typeof(v_patch -> 'payments') <> 'array' then
+      raise exception 'payments must be a list';
+    end if;
+    -- Stamp who recorded each new payment, and when.
+    v_patch := v_patch || jsonb_build_object('payments', (
+      select coalesce(jsonb_agg(case when e ? 'by' then e else e || jsonb_build_object('by', v_user, 'at', now()) end), '[]'::jsonb)
+      from jsonb_array_elements(v_patch -> 'payments') e));
+  end if;
+  if v_patch ? 'collectionClosed' and jsonb_typeof(v_patch -> 'collectionClosed') <> 'boolean' then
+    raise exception 'collectionClosed must be true or false';
   end if;
 
   v_new := v_old || v_patch;

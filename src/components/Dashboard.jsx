@@ -3,6 +3,49 @@ import { AlertCircle, CalendarDays, ChevronRight, Clock } from 'lucide-react';
 import { dashboardStats, inr, inrShort, statusOf } from '../lib/pipeline';
 import { computeTotals } from '../lib/calc';
 import { StatusControl } from './StatusControl';
+import { receivables, money } from '../lib/trade';
+
+/** Bills still waiting for money (Supply & Manufacturing division). */
+function MoneyToCollect({ quotations, onOpen }) {
+  const r = useMemo(() => receivables(quotations), [quotations]);
+  const cur = Object.entries(r.totals);
+  return (
+    <section className="bg-white border border-slate-200 rounded-lg p-4 mt-3">
+      <div className="flex flex-wrap items-baseline justify-between gap-2 mb-2">
+        <h2 className="text-sm font-semibold text-slate-800">Money to collect</h2>
+        <div className="flex flex-wrap gap-4 text-xs text-slate-600">
+          {cur.length === 0 ? <span className="text-slate-400">Nothing pending</span> : cur.map(([c, t]) => (
+            <span key={c}>{t.count} bill{t.count === 1 ? '' : 's'} · <b className="text-slate-900">{money(t.balance, c)}</b>{t.overdue > 0 && <> · <b className="text-rose-700">{money(t.overdue, c)} overdue</b></>}</span>
+          ))}
+        </div>
+      </div>
+      {r.rows.length === 0 ? (
+        <p className="text-sm text-slate-400 py-4 text-center">No bill is waiting for payment. Record payments from a Proforma or Invoice in History.</p>
+      ) : (
+        <div className="overflow-x-auto">
+          <table className="w-full text-xs">
+            <thead><tr className="text-left text-slate-500 border-b border-slate-100">
+              <th className="py-1.5 font-medium">Client</th><th className="py-1.5 font-medium">Bill</th><th className="py-1.5 font-medium">Due</th>
+              <th className="py-1.5 font-medium text-right">Bill total</th><th className="py-1.5 font-medium text-right">Received</th><th className="py-1.5 font-medium text-right">Balance</th>
+            </tr></thead>
+            <tbody>
+              {r.rows.map(x => (
+                <tr key={x.doc.id} onClick={() => onOpen(x.doc)} className="border-b border-slate-50 hover:bg-slate-50 cursor-pointer">
+                  <td className="py-1.5 pr-2 font-medium text-slate-800 truncate max-w-[200px]">{x.doc.client?.name || 'Untitled client'}</td>
+                  <td className="py-1.5 pr-2 font-mono text-slate-500">{x.doc.refNo}</td>
+                  <td className={`py-1.5 pr-2 ${x.overdue ? 'text-rose-700 font-medium' : 'text-slate-600'}`}>{x.due}{x.overdue ? ` · ${x.daysLate}d late` : ''}</td>
+                  <td className="py-1.5 pr-2 text-right tabular-nums">{money(x.grand, x.currency)}</td>
+                  <td className="py-1.5 pr-2 text-right tabular-nums text-emerald-700">{x.received ? money(x.received, x.currency) : '—'}</td>
+                  <td className="py-1.5 text-right tabular-nums font-semibold">{money(x.balance, x.currency)}</td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+      )}
+    </section>
+  );
+}
 
 const PERIODS = [
   ['month', 'This month'],
@@ -106,8 +149,12 @@ export function Dashboard({ div, quotations, onOpen, onTrack, onShowHistory }) {
         <Tile label="Won" value={inr(s.wonValue)} accent={div.text}
           sub={s.conversion == null ? 'No quotations yet' : `${s.wonCount} of ${s.quotedCount} won · ${Math.round(s.conversion * 100)}% conversion`} />
         <Tile label="Open pipeline" value={inr(s.openValue)} sub={`${s.openCount} awaiting a decision${s.lostCount ? ` · ${s.lostCount} lost` : ''}`} />
-        <Tile label="Advance received" value={inr(s.advance)} sub={`${s.piCount} Proforma Invoice${s.piCount === 1 ? '' : 's'} · ${inr(s.piValue)}`} />
+        {div.trade
+          ? <Tile label="Proforma Invoices" value={inr(s.piValue)} sub={`${s.piCount} in this period (rupee bills)`} />
+          : <Tile label="Advance received" value={inr(s.advance)} sub={`${s.piCount} Proforma Invoice${s.piCount === 1 ? '' : 's'} · ${inr(s.piValue)}`} />}
       </div>
+
+      {div.trade && <MoneyToCollect quotations={quotations} onOpen={onOpen} />}
 
       <div className="grid lg:grid-cols-5 gap-3 mt-3">
         <section className="lg:col-span-3 bg-white border border-slate-200 rounded-lg p-4">

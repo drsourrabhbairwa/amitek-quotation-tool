@@ -1,12 +1,73 @@
 import React, { useMemo, useRef, useState } from 'react';
-import { Printer, Save, Download, Loader2, Search, Plus, FileOutput } from 'lucide-react';
+import { Printer, Save, Download, Loader2, Search, Plus, FileOutput, ShieldAlert, ChevronDown, ChevronUp } from 'lucide-react';
 import { Btn, PrintOrientationStyle } from '../ui/atoms';
 import { TradeDocument } from './TradeDocument';
 import { getNextCounterNumber } from '../../lib/storage';
 import { downloadQuotationPdf } from '../../lib/pdf';
 import {
   DOC_TYPES, DOC_ORDER, CONVERSIONS, sellerOf, productToLine, counterKey, financialYear, tradeRefNo, blankTradeDoc,
+  isExportType, marginCheck, num,
 } from '../../lib/trade';
+
+const LEVEL = {
+  loss: { label: 'Below cost', cls: 'bg-rose-50 text-rose-700 border-rose-200' },
+  low: { label: 'Low margin', cls: 'bg-amber-50 text-amber-800 border-amber-200' },
+  ok: { label: 'OK', cls: 'bg-emerald-50 text-emerald-700 border-emerald-200' },
+  unknown: { label: 'No cost', cls: 'bg-slate-50 text-slate-500 border-slate-200' },
+};
+const rs = (v) => '₹ ' + Math.round(num(v)).toLocaleString('en-IN');
+
+/** Internal margin check: cost price per line, margin % against the
+ * minimum set in Settings. Shown only here, never printed or put in the PDF. */
+function MarginPanel({ doc, setDoc, minPct }) {
+  const [open, setOpen] = useState(true);
+  if (doc.docType === 'packing' || !doc.lines.length) return null;
+  const m = marginCheck(doc, minPct);
+  const tone = m.loss ? 'border-rose-300 bg-rose-50/60' : m.low ? 'border-amber-300 bg-amber-50/60' : 'border-slate-200 bg-white';
+  const setCost = (id, v) => setDoc({ ...doc, lines: doc.lines.map(l => l.id === id ? { ...l, cost: v } : l) });
+  return (
+    <div className={`no-print border rounded-lg p-3 mb-3 ${tone}`}>
+      <button onClick={() => setOpen(o => !o)} className="w-full flex items-center justify-between gap-2 text-left">
+        <span className="flex items-center gap-2 text-sm font-semibold text-slate-800">
+          <ShieldAlert size={15} className={m.loss ? 'text-rose-600' : m.low ? 'text-amber-600' : 'text-slate-400'} />
+          Margin check <span className="font-normal text-xs text-slate-500">(only you see this; it is not printed)</span>
+        </span>
+        <span className="flex items-center gap-2 text-xs">
+          {m.pct != null && <span className={`font-semibold ${m.loss ? 'text-rose-700' : m.low ? 'text-amber-800' : 'text-emerald-700'}`}>Overall {m.pct}%</span>}
+          {open ? <ChevronUp size={15} /> : <ChevronDown size={15} />}
+        </span>
+      </button>
+      {open && (
+        <div className="mt-2 overflow-x-auto">
+          {m.noRate && <p className="text-xs text-amber-800 mb-2">Enter the ₹ per USD rate at the bottom of the document to check the margin on this dollar document.</p>}
+          <table className="w-full text-xs">
+            <thead><tr className="text-slate-500 text-left">
+              <th className="py-1 pr-2 font-medium">Product</th><th className="py-1 pr-2 font-medium w-28">Cost ₹ / unit</th>
+              <th className="py-1 pr-2 font-medium text-right">Selling value</th><th className="py-1 pr-2 font-medium text-right">Cost value</th>
+              <th className="py-1 pr-2 font-medium text-right">Margin</th><th className="py-1 font-medium text-right">Check</th>
+            </tr></thead>
+            <tbody>
+              {doc.lines.map((l, i) => {
+                const r = m.lines[i];
+                return (
+                  <tr key={l.id} className="border-t border-slate-200/70">
+                    <td className="py-1 pr-2 truncate max-w-[220px]">{l.name || <span className="text-slate-400">Row {i + 1}</span>}</td>
+                    <td className="py-1 pr-2"><input value={l.cost ?? ''} onChange={e => setCost(l.id, e.target.value)} placeholder="Cost" className="w-24 border border-slate-300 rounded px-1.5 py-0.5 bg-white" /></td>
+                    <td className="py-1 pr-2 text-right tabular-nums">{rs(r.sell)}</td>
+                    <td className="py-1 pr-2 text-right tabular-nums">{r.cost != null ? rs(r.cost) : '—'}</td>
+                    <td className="py-1 pr-2 text-right tabular-nums">{r.margin != null ? `${rs(r.margin)} · ${r.pct}%` : '—'}</td>
+                    <td className="py-1 text-right"><span className={`inline-block px-1.5 py-0.5 rounded border text-[11px] ${LEVEL[r.level].cls}`}>{LEVEL[r.level].label}</span></td>
+                  </tr>
+                );
+              })}
+            </tbody>
+          </table>
+          <p className="text-[11px] text-slate-500 mt-2">Cost is the buying or making cost per unit in rupees. It fills in from the Products tab. Warning below {minPct}% margin (change this in Settings → General).</p>
+        </div>
+      )}
+    </div>
+  );
+}
 
 /** Company switch: Amitek Infra (Jaipur / Mundra unit) or APP Paints Chemicals. */
 function SellerSwitch({ settings, value, onChange, disabled }) {
@@ -69,8 +130,12 @@ export function TradeBuilder({ div, products, draft, setDraft, onSaved, saveQuot
 
   const changeType = (docType) => {
     if (saved || docType === q.docType) return;
-    const fresh = blankTradeDoc(docType, settings, docType === 'export' ? 'aipl_mun' : q.sellerKey);
-    setDraft({ ...fresh, id: q.id, client: q.client, consigneeSame: q.consigneeSame, consignee: q.consignee, lines: q.lines, charges: q.charges, showDiscount: q.showDiscount });
+    const toExport = isExportType(docType), fromExport = isExportType(q.docType);
+    const fresh = blankTradeDoc(docType, settings, toExport && !fromExport ? 'aipl_mun' : q.sellerKey);
+    // Rates are in ₹ or $ depending on the document, so they are kept only when the currency stays the same.
+    const lines = toExport === fromExport ? q.lines : q.lines.map(l => ({ ...l, rate: '' }));
+    if (toExport !== fromExport && q.lines.some(l => num(l.rate)) && !window.confirm(`${DOC_TYPES[docType].label} is in ${toExport ? 'US dollars' : 'rupees'}. The rates you typed will be cleared. Continue?`)) return;
+    setDraft({ ...fresh, id: q.id, client: q.client, consigneeSame: q.consigneeSame, consignee: q.consignee, lines, charges: q.charges, showDiscount: q.showDiscount });
   };
   const changeSeller = (key) => {
     if (saved || !key) return;
@@ -80,6 +145,11 @@ export function TradeBuilder({ div, products, draft, setDraft, onSaved, saveQuot
 
   const handleSave = async () => {
     if (saving) return;
+    const m = marginCheck(q, num(settings.minMarginPercent) || 10);
+    if (q.docType !== 'packing' && m.loss) {
+      const names = m.lines.filter(l => l.level === 'loss').map(l => l.name || 'a row').join(', ');
+      if (!window.confirm(`Selling below cost on: ${names}. Do you still want to save this ${DOC_TYPES[q.docType].label}?`)) return;
+    }
     setSaving(true);
     try {
       let refNo = q.refNo;
@@ -143,6 +213,7 @@ export function TradeBuilder({ div, products, draft, setDraft, onSaved, saveQuot
         {q.convertedFromRefNo && <div className="text-xs text-slate-500">Made from {DOC_TYPES[q.convertedFromType]?.label || 'document'} <span className="font-mono">{q.convertedFromRefNo}</span>. It is a separate document; the original stays as it was.</div>}
       </div>
 
+      <MarginPanel doc={q} setDoc={(d) => setDraft({ ...d, updatedAt: Date.now() })} minPct={num(settings.minMarginPercent) || 10} />
       <ProductPicker products={products} currency={q.currency} onAdd={(p) => update({ lines: [...q.lines, productToLine(p, q.currency, settings.defaultGstPercent)] })} />
       <TradeDocument doc={q} editable onChange={(d) => setDraft({ ...d, updatedAt: Date.now() })} clients={clients} />
       <div ref={printRef} className="no-print" style={{ position: 'fixed', top: 0, left: '-10000px', width: 1000 }}>

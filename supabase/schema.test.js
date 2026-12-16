@@ -272,6 +272,21 @@ describe('Supply & Manufacturing division', () => {
     expect(revs.rows[0].n).toBe(1);
   });
 
+  it('a payment is saved without a new revision, stamped with who recorded it, and an editor save cannot erase it', async () => {
+    const doc = { id: 'trd_pay', kind: 'trade', docType: 'invoice', refNo: 'AIPL/JPR/INV/26-27/002', lines: [{ name: 'A' }] };
+    await db.query(`select upsert_quotation('tr', $1::jsonb)`, [JSON.stringify(doc)]);
+    const r = await db.query(`select set_quotation_tracking('tr', 'trd_pay', $1::jsonb) as q`, [JSON.stringify({ payments: [{ id: 'p1', amount: 5000, date: '2026-12-13' }] })]);
+    expect(r.rows[0].q.revision).toBe(0);
+    expect(r.rows[0].q.payments[0]).toMatchObject({ amount: 5000, by: 'a@amitek.test' });
+    // an editor that was opened before the payment saves an edit with no payments
+    const saved = (await db.query(`select upsert_quotation('tr', $1::jsonb) as q`, [JSON.stringify({ ...doc, payments: [], lines: [{ name: 'B' }] })])).rows[0].q;
+    expect(saved.revision).toBe(1);
+    expect(saved.payments).toHaveLength(1);
+    await expect(db.query(`select set_quotation_tracking('tr', 'trd_pay', '{"payments": 5}'::jsonb)`)).rejects.toThrow();
+    const closed = (await db.query(`select set_quotation_tracking('tr', 'trd_pay', '{"collectionClosed": true}'::jsonb) as q`)).rows[0].q;
+    expect(closed.collectionClosed).toBe(true);
+  });
+
   it('the update file can be run again safely', async () => {
     await db.exec(readFileSync(join(__dirname, 'trade_division.sql'), 'utf8'));
     await expect(db.query(`insert into division_data (division_key) values ('xx')`)).rejects.toThrow();
