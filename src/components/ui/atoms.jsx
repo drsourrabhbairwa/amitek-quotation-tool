@@ -96,9 +96,9 @@ export function AmitekLogo({ w = 150, dataUrl = null }) {
     return <img src={dataUrl} style={{ width: w, maxHeight: w * 0.5 }} className="mx-auto object-contain" alt="Company logo" />;
   }
   return (
-    <svg viewBox="0 0 300 70" width={w} className="mx-auto">
-      <rect x="0" y="0" width="300" height="70" rx="10" fill="#0f172a" />
-      <text x="150" y="46" textAnchor="middle" fontFamily="Arial, sans-serif" fontWeight="700" fontSize="34" letterSpacing="8" fill="#ffffff">AMITEK</text>
+    // Plain wordmark, no background block (as the user asked).
+    <svg viewBox="0 0 300 70" width={w} className="mx-auto" role="img" aria-label="AMITEK">
+      <text x="150" y="47" textAnchor="middle" fontFamily="Arial, sans-serif" fontWeight="800" fontSize="44" letterSpacing="7" fill="#0f172a">AMITEK</text>
     </svg>
   );
 }

@@ -269,7 +269,7 @@ export function TradeDocument({ doc, editable, onChange, clients }) {
       {/* Header */}
       <div className="flex flex-col sm:flex-row gap-4 justify-between border-b-2 border-slate-900 pb-3 mb-3 avoid-break">
         <div className="flex gap-3 items-start min-w-0">
-          <div className="shrink-0"><AmitekLogo w={118} /></div>
+          <div className="shrink-0"><AmitekLogo w={140} /></div>
           <div className="min-w-0 text-[11.5px] leading-snug">
             <div className="font-bold text-[14px] text-slate-900">{s.legalName}</div>
             <div className="text-slate-600">{s.address}</div>
